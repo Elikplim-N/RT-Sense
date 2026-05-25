@@ -1,16 +1,31 @@
-# React + Vite
+# T-Sense
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Flutter dashboard app for the RoomAlert temperature monitoring fleet
+(Android, iOS, desktop, web from one codebase).
 
-Currently, two official plugins are available:
+## Data sources
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+The app reads from a device in one of three modes (Settings → Connection):
 
-## React Compiler
+- **Simulated** — fake wandering values, no hardware. Pick 1–6 ports.
+- **ESP32 Wi-Fi** — direct LAN poll of the device's `GET /api/status`
+  (HTTP Basic Auth, default `admin`/`admin`). Use the device IP (SoftAP
+  default `192.168.4.1`).
+- **Cloud** — polls the Cloudflare Worker receiver's
+  `GET /api/telemetry?deviceId=<id>` read endpoint, for remote/off-LAN
+  viewing. Set the Worker URL and the device's id.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+All modes surface 1–6 sensor ports, matching the firmware's `NUM_SENSORS`
+build constant. Tap a sensor card to chart that zone's trend.
 
-## Expanding the ESLint configuration
+## Related repos
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- `roomAlert-6W` — ESP32 firmware (local `/api/status`, cloud upload).
+- `roomalert-2W-mini` — Cloudflare Worker + D1 (telemetry ingest + read).
+
+## Run
+
+```sh
+flutter pub get
+flutter run            # or: flutter run -d chrome
+```
