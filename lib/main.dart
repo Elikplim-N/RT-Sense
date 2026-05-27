@@ -416,15 +416,19 @@ class TrendCard extends StatelessWidget {
                            bottomTitles: AxisTitles(
                               sideTitles: SideTitles(
                                  showTitles: true,
+                                 interval: 10,
                                  getTitlesWidget: (value, meta) {
                                     int val = value.toInt();
-                                    if (val % 10 == 0) {
-                                       return Padding(
-                                          padding: const EdgeInsets.only(top: 8.0),
-                                          child: Text("0${val % 10}:00", style: const TextStyle(color: Colors.grey, fontSize: 10)),
-                                       );
+                                    if (val < 0 || val >= gateway.history.length || val % 10 != 0) {
+                                       return const SizedBox.shrink();
                                     }
-                                    return const SizedBox.shrink();
+                                    final ts = gateway.history[val].timestamp;
+                                    final hh = ts.hour.toString().padLeft(2, '0');
+                                    final mm = ts.minute.toString().padLeft(2, '0');
+                                    return Padding(
+                                       padding: const EdgeInsets.only(top: 8.0),
+                                       child: Text("$hh:$mm", style: const TextStyle(color: Colors.grey, fontSize: 10)),
+                                    );
                                  },
                                  reservedSize: 22,
                               ),
@@ -536,14 +540,7 @@ void _showSettingsModal(BuildContext context) {
                            const SizedBox(height: 24),
                            
                            if (gateway.type == ConnectionType.wifi) ...[
-                              TextField(
-                                 decoration: const InputDecoration(
-                                    labelText: 'ESP32 SoftAP IP Address',
-                                    border: OutlineInputBorder(),
-                                 ),
-                                 onChanged: (val) => gateway.setIpAddress(val),
-                                 controller: TextEditingController(text: gateway.ipAddress),
-                              ),
+                              _IpAddressField(gateway: gateway),
                            ],
                            
                            const SizedBox(height: 24),
@@ -569,6 +566,43 @@ void _showSettingsModal(BuildContext context) {
             );
          }
       );
+}
+
+class _IpAddressField extends StatefulWidget {
+   final GatewayProvider gateway;
+   const _IpAddressField({required this.gateway});
+
+   @override
+   State<_IpAddressField> createState() => _IpAddressFieldState();
+}
+
+class _IpAddressFieldState extends State<_IpAddressField> {
+   late final TextEditingController _controller;
+
+   @override
+   void initState() {
+      super.initState();
+      _controller = TextEditingController(text: widget.gateway.ipAddress);
+   }
+
+   @override
+   void dispose() {
+      _controller.dispose();
+      super.dispose();
+   }
+
+   @override
+   Widget build(BuildContext context) {
+      return TextField(
+         controller: _controller,
+         keyboardType: TextInputType.url,
+         decoration: const InputDecoration(
+            labelText: 'ESP32 SoftAP IP Address',
+            border: OutlineInputBorder(),
+         ),
+         onChanged: (val) => widget.gateway.setIpAddress(val),
+      );
+   }
 }
 
 Widget _buildModeButton(GatewayProvider gateway, ConnectionType type, String label, IconData icon) {

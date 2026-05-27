@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -27,9 +28,13 @@ class GatewayProvider extends ChangeNotifier {
   String _ipAddress = '192.168.4.1';
   String _serialPort = '';
   
-  List<SensorData> _history = [];
+  final List<SensorData> _history = [];
   SensorData? _currentData;
   bool _isPolling = false;
+  // Incremented every time we (re)connect or disconnect so that any
+  // previously running loop can detect it is stale and exit. Without this,
+  // tapping CONNECT/RECONNECT while already polling spawns a duplicate loop.
+  int _pollGeneration = 0;
 
   GatewayState get state => _state;
   ConnectionType get type => _type;
@@ -56,29 +61,30 @@ class GatewayProvider extends ChangeNotifier {
   }
 
   Future<void> connect() async {
+    // Stop any loop that may already be running so we never run two at once.
+    _isPolling = false;
+    _pollGeneration++;
+    final int generation = _pollGeneration;
+
     _state = GatewayState.connecting;
     notifyListeners();
 
-    try {
-      if (_type == ConnectionType.simulated) {
-        _startSimulation();
-        _state = GatewayState.connected;
-      } else if (_type == ConnectionType.wifi) {
-        _startWifiPolling();
-        _state = GatewayState.connected;
-      } else if (_type == ConnectionType.serial) {
-        _startSimulation(); 
-        _state = GatewayState.connected;
-      }
-    } catch (e) {
-      print("Connection Error: $e");
-      _state = GatewayState.error;
+    _isPolling = true;
+    if (_type == ConnectionType.wifi) {
+      // Stay in "connecting" until the first successful poll confirms the
+      // gateway is actually reachable.
+      _startWifiPolling(generation);
+    } else {
+      // Simulated and (currently stubbed) serial both use the simulator.
+      _startSimulation(generation);
+      _state = GatewayState.connected;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   void disconnect() {
     _isPolling = false;
+    _pollGeneration++;
     _state = GatewayState.disconnected;
     notifyListeners();
   }
@@ -92,21 +98,23 @@ class GatewayProvider extends ChangeNotifier {
 
   // --- Connection Methods ---
 
-  void _startSimulation() async {
-    _isPolling = true;
+  void _startSimulation(int generation) async {
+    final random = math.Random();
     double temp = 23.5;
-    while (_isPolling && (_type == ConnectionType.simulated || _type == ConnectionType.serial)) {
+    while (_isPolling && generation == _pollGeneration) {
       await Future.delayed(const Duration(seconds: 2));
-      temp += (DateTime.now().millisecond % 10 - 5) / 10.0;
+      if (!_isPolling || generation != _pollGeneration) return;
+      // Small zero-mean random walk kept within a plausible room range.
+      temp = (temp + (random.nextDouble() - 0.5)).clamp(0.0, 50.0);
       _addDataPoint(SensorData(temperature: temp, status: 'STABLE', timestamp: DateTime.now()));
     }
   }
 
-  void _startWifiPolling() async {
-    _isPolling = true;
-    while (_isPolling && _type == ConnectionType.wifi) {
+  void _startWifiPolling(int generation) async {
+    while (_isPolling && generation == _pollGeneration) {
       try {
         final response = await http.get(Uri.parse('http://$_ipAddress/data')).timeout(const Duration(seconds: 2));
+        if (!_isPolling || generation != _pollGeneration) return;
         if (response.statusCode == 200) {
           final data = json.decode(response.body);
           _addDataPoint(SensorData.fromJson(data));
@@ -116,9 +124,10 @@ class GatewayProvider extends ChangeNotifier {
           }
         }
       } catch (e) {
-        if (_state == GatewayState.connected) {
-           _state = GatewayState.error;
-           notifyListeners();
+        if (generation != _pollGeneration) return;
+        if (_state != GatewayState.error) {
+          _state = GatewayState.error;
+          notifyListeners();
         }
       }
       await Future.delayed(const Duration(seconds: 2));
